@@ -85,7 +85,7 @@ async function tocar(i){
   if(!aparelho)return aviso('Ainda conectando. Espere alguns segundos e toque de novo.');
   player.activateElement();
   try{
-    if(i===atual){await player.togglePlay();return}
+    if(i===atual&&await player.getCurrentState()){await player.togglePlay();return}
     await api('/me/player/play?device_id='+aparelho,{method:'PUT',body:JSON.stringify({uris:['spotify:track:'+m.id]})});
     atual=i;desenhar();aviso(m.nome);
     api('/me/player/repeat?state=track&device_id='+aparelho,{method:'PUT'}).catch(()=>{});
@@ -99,6 +99,7 @@ window.onSpotifyWebPlaybackSDKReady=()=>{
   player.addListener('not_ready',()=>{aparelho=null;aviso('Sem conexão.')});
   for(const erro of ['initialization_error','authentication_error','account_error','playback_error'])
     player.addListener(erro,e=>aviso('Erro do Spotify: '+e.message));
+  player.addListener('autoplay_failed',()=>aviso('O Safari segurou o som. Toque na capa de novo.'));
   player.connect();
 };
 
