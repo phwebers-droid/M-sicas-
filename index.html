@@ -9,27 +9,34 @@
 :root{color-scheme:dark}
 html,body{height:100%}
 body{background:#172033;color:#eef2f8;font:17px system-ui,sans-serif;touch-action:manipulation;-webkit-user-select:none;user-select:none;display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
-#grade{flex:1;min-height:0;display:grid;gap:14px;padding:14px;grid-template:repeat(3,minmax(0,1fr))/repeat(4,minmax(0,1fr))}
-@media(orientation:portrait){#grade{grid-template:repeat(4,minmax(0,1fr))/repeat(3,minmax(0,1fr))}}
-.capa{border:6px solid transparent;border-radius:20px;background:#26324b center/contain no-repeat;color:inherit;font:inherit;padding:8px;overflow:hidden}
-.capa.tocando{border-color:#ffd166}
+#grade{flex:1;min-height:0;display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
+.pagina{flex:0 0 100%;scroll-snap-align:start;scroll-snap-stop:always;display:grid;gap:14px;padding:14px;grid-template:repeat(3,minmax(0,1fr))/repeat(4,minmax(0,1fr))}
+@media(orientation:portrait){.pagina{grid-template:repeat(4,minmax(0,1fr))/repeat(3,minmax(0,1fr))}}
+.cel{container-type:size;display:grid;place-items:center}
+.capa{width:min(100cqw,100cqh);aspect-ratio:1;border:0;border-radius:18px;background:#26324b center/cover no-repeat;color:inherit;font:inherit;overflow:hidden;transition:transform .15s}
+.capa:active{transform:scale(.95)}
+.capa.tocando{outline:7px solid #ffd166;outline-offset:2px}
+#pontos{display:flex;justify-content:center}
+#pontos button{width:44px;height:30px;border:0;background:none;color:#55648a;font-size:22px}
+#pontos button.ativo{color:#ffd166}
 footer{display:flex;gap:12px;align-items:center;padding:0 14px 8px;font-size:14px;color:#aab6cc}
 #aviso{flex:1}
 footer button,dialog button{font:inherit;padding:8px 14px;border-radius:10px;border:0;background:#33415f;color:#fff}
 dialog{margin:auto;width:min(560px,92vw);max-height:88vh;overflow:auto;border:0;border-radius:16px;padding:20px;background:#222c43;color:#eef2f8}
-dialog input{width:100%;font:16px system-ui;padding:10px;margin:4px 0 10px;border-radius:8px;border:1px solid #55648a;background:#172033;color:#fff;-webkit-user-select:text;user-select:text}
+dialog textarea,dialog input{width:100%;font:16px system-ui;padding:10px;margin:4px 0 10px;border-radius:8px;border:1px solid #55648a;background:#172033;color:#fff;-webkit-user-select:text;user-select:text}
 dialog p{margin-bottom:12px;word-break:break-word}
 </style>
 </head>
 <body>
 <main id="grade"></main>
+<nav id="pontos"></nav>
 <footer><span id="aviso">Toque em “Ajustes” para começar.</span><button id="abrir">Ajustes (segure)</button></footer>
 <dialog id="ajustes">
 <p>Endereço para cadastrar em “Redirect URI” no Spotify:<br><b id="uri"></b></p>
 <label>Client ID<input id="cid" autocomplete="off" autocapitalize="off"></label>
 <p><button id="entrar">Entrar no Spotify</button></p>
-<p>Cole o link de cada música (no Spotify: Compartilhar, depois Copiar link).</p>
-<div id="campos"></div>
+<p>Cole os links das músicas, um por linha (no Spotify: Compartilhar, depois Copiar link). A cada 12, abre uma página nova.</p>
+<textarea id="links" rows="10" autocapitalize="off"></textarea>
 <button id="salvar">Salvar músicas</button>
 </dialog>
 <script>
@@ -38,18 +45,34 @@ const ler=(k,p)=>{try{return JSON.parse(localStorage.getItem(k))??p}catch{return
 const gravar=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{aviso('O Safari não deixou salvar. Saia da navegação privada.')}};
 const aviso=t=>$('aviso').textContent=t;
 const uri=location.origin+location.pathname;
-let musicas=ler('musicas',Array(12).fill(null)),token=ler('token',null),player,aparelho,atual=null;
+let musicas=ler('musicas',[]).filter(Boolean),token=ler('token',null),player,aparelho,atual=null,trocando=false;
 
 function desenhar(){
-  $('grade').replaceChildren(...musicas.map((m,i)=>{
-    const b=document.createElement('button');
-    b.className='capa'+(i===atual?' tocando':'');
-    if(m?.capa)b.style.backgroundImage=`url("${m.capa}")`;else b.textContent=m?.nome||'Vazio';
-    b.setAttribute('aria-label',m?.nome||'Vazio');
-    b.onclick=()=>tocar(i);
-    return b;
+  const paginas=Math.max(1,Math.ceil(musicas.length/12));
+  $('grade').replaceChildren(...Array.from({length:paginas},(_,p)=>{
+    const pagina=document.createElement('section');
+    pagina.className='pagina';
+    for(let i=p*12;i<p*12+12;i++){
+      const m=musicas[i],cel=document.createElement('div'),b=document.createElement('button');
+      cel.className='cel';b.className='capa';b.dataset.i=i;
+      if(m?.capa)b.style.backgroundImage=`url("${m.capa}")`;else b.textContent=m?.nome||'Vazio';
+      b.setAttribute('aria-label',m?.nome||'Vazio');
+      b.onclick=()=>tocar(i);
+      cel.append(b);pagina.append(cel);
+    }
+    return pagina;
   }));
+  $('pontos').replaceChildren(...(paginas>1?Array.from({length:paginas},(_,p)=>{
+    const d=document.createElement('button');
+    d.textContent='●';d.setAttribute('aria-label','Página '+(p+1));
+    d.onclick=()=>$('grade').scrollTo({left:p*$('grade').clientWidth,behavior:'smooth'});
+    return d;
+  }):[]));
+  marcar();pagina();
 }
+const marcar=()=>document.querySelectorAll('.capa').forEach(b=>b.classList.toggle('tocando',+b.dataset.i===atual));
+const pagina=()=>{const g=$('grade'),p=Math.round(g.scrollLeft/(g.clientWidth||1));[...$('pontos').children].forEach((d,i)=>d.classList.toggle('ativo',i===p))};
+$('grade').onscroll=pagina;
 
 async function pedirToken(dados){
   const r=await fetch('https://accounts.spotify.com/api/token',{method:'POST',body:new URLSearchParams({client_id:ler('cid',''),...dados})});
@@ -79,17 +102,31 @@ async function entrar(){
   location.href='https://accounts.spotify.com/authorize?'+new URLSearchParams({client_id:cid,response_type:'code',redirect_uri:uri,code_challenge_method:'S256',code_challenge:desafio,scope:'streaming user-read-email user-read-private user-modify-playback-state'});
 }
 
+const esperar=ms=>new Promise(r=>setTimeout(r,ms));
+async function carregou(id){
+  await esperar(1200);
+  const t=(await player.getCurrentState())?.track_window.current_track;
+  return t?.id===id||t?.linked_from?.id===id;
+}
 async function tocar(i){
   const m=musicas[i];
-  if(!m)return;
+  if(!m||trocando)return;
   if(!aparelho)return aviso('Ainda conectando. Espere alguns segundos e toque de novo.');
   player.activateElement();
+  trocando=true;
   try{
     if(i===atual&&await player.getCurrentState()){await player.togglePlay();return}
-    await api('/me/player/play?device_id='+aparelho,{method:'PUT',body:JSON.stringify({uris:['spotify:track:'+m.id]})});
-    atual=i;desenhar();aviso(m.nome);
+    if(await player.getCurrentState())await player.pause();
+    atual=i;marcar();aviso(m.nome);
+    const pedir=()=>api('/me/player/play?device_id='+aparelho,{method:'PUT',body:JSON.stringify({uris:['spotify:track:'+m.id],position_ms:0})});
+    await pedir();
+    if(!await carregou(m.id)){
+      await pedir();
+      if(!await carregou(m.id))throw new Error('nao trocou');
+    }
     api('/me/player/repeat?state=track&device_id='+aparelho,{method:'PUT'}).catch(()=>{});
-  }catch{aviso('Não tocou. Confira a internet e toque de novo.')}
+  }catch(e){atual=null;marcar();aviso('Não tocou ('+e.message+'). Toque de novo.')}
+  finally{trocando=false}
 }
 
 window.onSpotifyWebPlaybackSDKReady=()=>{
@@ -109,21 +146,24 @@ $('abrir').onpointerup=$('abrir').onpointerleave=()=>clearTimeout(espera);
 $('entrar').onclick=entrar;
 $('uri').textContent=uri;
 $('cid').value=ler('cid','');
-$('campos').innerHTML=musicas.map((m,i)=>`<label>Música ${i+1}<input class="link" value="${m?'https://open.spotify.com/track/'+m.id:''}"></label>`).join('');
+const links=()=>musicas.map(m=>'https://open.spotify.com/track/'+m.id).join('\n');
+$('links').value=links();
 $('salvar').onclick=async()=>{
   if(!token)return alert('Entre no Spotify primeiro.');
-  const falhas=[];
-  const links=[...document.querySelectorAll('.link')];
-  for(let i=0;i<12;i++){
-    const texto=links[i].value.trim(),id=texto.match(/track[/:]([A-Za-z0-9]{22})/)?.[1];
-    if(!texto){musicas[i]=null;continue}
+  const novas=[],falhas=[];
+  $('salvar').disabled=true;
+  for(const linha of $('links').value.split('\n').map(l=>l.trim()).filter(Boolean)){
+    const id=linha.match(/track[/:]([A-Za-z0-9]{22})/)?.[1];
+    const antiga=musicas.find(m=>m.id===id);
+    if(antiga){novas.push(antiga);continue}
     try{
       const t=await(await api('/tracks/'+id)).json();
-      musicas[i]={id,nome:t.name,capa:t.album.images[0]?.url};
-    }catch{falhas.push(i+1)}
+      novas.push({id,nome:t.name,capa:t.album.images[0]?.url});
+    }catch{falhas.push(linha)}
   }
-  gravar('musicas',musicas);atual=null;desenhar();
-  if(falhas.length)alert('Confira o link das músicas: '+falhas.join(', '));else $('ajustes').close();
+  $('salvar').disabled=false;
+  if(falhas.length)return alert('Nada foi alterado. Confira estes links:\n'+falhas.join('\n'));
+  musicas=novas;gravar('musicas',musicas);atual=null;desenhar();$('ajustes').close();
 };
 
 (async()=>{
