@@ -42,6 +42,12 @@ footer #abrir{background:none;color:#8794b3;font-size:26px}
 .capa{color:#b9c6ee;font-size:16px}
 dialog{border-radius:28px;color:#fff4d6}
 dialog button{border-radius:999px;background:#ffd166;color:#172033;font-weight:600}
+html,body{overflow:hidden;overscroll-behavior:none}
+body{position:fixed;inset:0}
+body,body *{touch-action:none}
+dialog,dialog *{touch-action:pan-y}
+#grade{overflow-x:hidden}
+#pontos button{width:72px;height:52px;font-size:36px}
 </style>
 </head>
 <body>
@@ -65,6 +71,9 @@ const aviso=t=>$('aviso').textContent=t;
 const uri=location.origin+location.pathname;
 let musicas=ler('musicas',[]).filter(Boolean),token=ler('token',null),player,aparelho,atual=null,trocando=false;
 
+let ultimo=0;
+for(const ev of ['touchmove','gesturestart','gesturechange','dblclick','contextmenu'])
+  document.addEventListener(ev,e=>{if(!$('ajustes').open)e.preventDefault()},{passive:false});
 function desenhar(){
   const paginas=Math.max(1,Math.ceil(musicas.length/12));
   $('grade').replaceChildren(...Array.from({length:paginas},(_,p)=>{
@@ -75,7 +84,7 @@ function desenhar(){
       cel.className='cel';b.className='capa';b.dataset.i=i;
       if(m?.capa)b.style.backgroundImage=`url("${m.capa}")`;else b.textContent=m?.nome||'Vazio';
       b.setAttribute('aria-label',m?.nome||'Vazio');
-      b.onclick=()=>tocar(i);
+      b.onpointerup=()=>{if(Date.now()-ultimo>1500){ultimo=Date.now();tocar(i)}};
       cel.append(b);pagina.append(cel);
     }
     return pagina;
