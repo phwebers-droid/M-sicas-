@@ -8,7 +8,7 @@
 *{box-sizing:border-box;margin:0}
 :root{color-scheme:dark}
 html,body{height:100%}
-body{background:#172033;color:#eef2f8;font:17px system-ui,sans-serif;touch-action:manipulation;-webkit-user-select:none;user-select:none;display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+body{background:#172033;color:#eef2f8;font:16px system-ui,sans-serif;touch-action:manipulation;-webkit-user-select:none;user-select:none;display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
 #grade{flex:1;min-height:0;display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none}
 .pagina{flex:0 0 100%;scroll-snap-align:start;scroll-snap-stop:always;display:grid;gap:14px;padding:14px;grid-template:repeat(3,minmax(0,1fr))/repeat(4,minmax(0,1fr))}
 @media(orientation:portrait){.pagina{grid-template:repeat(4,minmax(0,1fr))/repeat(3,minmax(0,1fr))}}
@@ -25,13 +25,31 @@ footer button,dialog button{font:inherit;padding:8px 14px;border-radius:10px;bor
 dialog{margin:auto;width:min(560px,92vw);max-height:88vh;overflow:auto;border:0;border-radius:16px;padding:20px;background:#222c43;color:#eef2f8}
 dialog textarea,dialog input{width:100%;font:16px system-ui;padding:10px;margin:4px 0 10px;border-radius:8px;border:1px solid #55648a;background:#172033;color:#fff;-webkit-user-select:text;user-select:text}
 dialog p{margin-bottom:12px;word-break:break-word}
+body{background:linear-gradient(160deg,#1d2b4a,#131a2e 60%,#1a1830);-webkit-touch-callout:none}
+.pagina{gap:22px;padding:22px}
+.capa{border-radius:26px;background-color:#ffffff14;box-shadow:0 8px 22px #0006;transition:transform .2s,opacity .2s}
+.capa:empty{opacity:1}
+#grade.ativa .capa:not(.tocando){opacity:.55}
+.capa.tocando{outline:6px solid #ffd166;transform:scale(1.04)}
+.capa:active{transform:scale(.95)}
+footer{margin:0 14px 10px;padding:10px 14px;border-radius:24px;background:#ffffff12;font-size:16px;color:#eef2f8}
+#aviso{min-width:0}
+footer #pausa{width:120px;height:72px;padding:0;border-radius:36px;background:#ffd166;color:#172033;font-size:30px}
+footer #pausa:disabled{opacity:.35}
+footer #abrir{background:none;color:#8794b3;font-size:26px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+#aviso{color:#ffe8ad;font-weight:600;font-size:16px}
+.capa{color:#b9c6ee;font-size:16px}
+dialog{border-radius:28px;color:#fff4d6}
+dialog button{border-radius:999px;background:#ffd166;color:#172033;font-weight:600}
 </style>
 </head>
 <body>
 <main id="grade"></main>
 <nav id="pontos"></nav>
-<footer><span id="aviso">Toque em “Ajustes” para começar.</span><button id="abrir">Ajustes (segure)</button></footer>
+<footer><span id="aviso">Toque na engrenagem para começar.</span><button id="pausa" aria-label="Pausar ou continuar" disabled>▶︎</button><button id="abrir" aria-label="Ajustes">⚙︎</button></footer>
 <dialog id="ajustes">
+<form method="dialog"><p><button>✕ Fechar</button></p></form>
 <p>Endereço para cadastrar em “Redirect URI” no Spotify:<br><b id="uri"></b></p>
 <label>Client ID<input id="cid" autocomplete="off" autocapitalize="off"></label>
 <p><button id="entrar">Entrar no Spotify</button></p>
@@ -70,7 +88,7 @@ function desenhar(){
   }):[]));
   marcar();pagina();
 }
-const marcar=()=>document.querySelectorAll('.capa').forEach(b=>b.classList.toggle('tocando',+b.dataset.i===atual));
+const marcar=()=>{$('grade').classList.toggle('ativa',atual!==null);document.querySelectorAll('.capa').forEach(b=>b.classList.toggle('tocando',+b.dataset.i===atual))};
 const pagina=()=>{const g=$('grade'),p=Math.round(g.scrollLeft/(g.clientWidth||1));[...$('pontos').children].forEach((d,i)=>d.classList.toggle('ativo',i===p))};
 $('grade').onscroll=pagina;
 
@@ -137,12 +155,14 @@ window.onSpotifyWebPlaybackSDKReady=()=>{
   for(const erro of ['initialization_error','authentication_error','account_error','playback_error'])
     player.addListener(erro,e=>aviso('Erro do Spotify: '+e.message));
   player.addListener('autoplay_failed',()=>aviso('O Safari segurou o som. Toque na capa de novo.'));
+  player.addListener('player_state_changed',e=>{
+    $('pausa').disabled=!e;
+    $('pausa').textContent=e&&!e.paused?'❚❚':'▶\uFE0E';
+  });
   player.connect();
 };
 
-let espera;
-$('abrir').onpointerdown=()=>espera=setTimeout(()=>$('ajustes').showModal(),1500);
-$('abrir').onpointerup=$('abrir').onpointerleave=()=>clearTimeout(espera);
+$('abrir').onclick=()=>$('ajustes').showModal();
 $('entrar').onclick=entrar;
 $('uri').textContent=uri;
 $('cid').value=ler('cid','');
@@ -165,6 +185,15 @@ $('salvar').onclick=async()=>{
   if(falhas.length)return alert('Nada foi alterado. Confira estes links:\n'+falhas.join('\n'));
   musicas=novas;gravar('musicas',musicas);atual=null;desenhar();$('ajustes').close();
 };
+
+$('pausa').onclick=()=>{player.activateElement();player.togglePlay()};
+let trava;
+async function telaLigada(){
+  try{if(!trava||trava.released)trava=await navigator.wakeLock.request('screen')}catch{}
+}
+document.addEventListener('pointerdown',telaLigada);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')telaLigada()});
+telaLigada();
 
 (async()=>{
   desenhar();
