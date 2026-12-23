@@ -48,12 +48,13 @@ body,body *{touch-action:none}
 dialog,dialog *{touch-action:pan-y}
 #grade{overflow-x:hidden}
 #pontos button{width:72px;height:52px;font-size:36px}
+html{position:fixed;inset:0;width:100%}
 </style>
 </head>
 <body>
 <main id="grade"></main>
 <nav id="pontos"></nav>
-<footer><span id="aviso">Toque na engrenagem para começar.</span><button id="pausa" aria-label="Pausar ou continuar" disabled>▶︎</button><button id="abrir" aria-label="Ajustes">⚙︎</button></footer>
+<footer><span id="aviso">Toque na engrenagem para começar.</span><button id="pausa" aria-label="Pausar ou continuar" disabled>▶︎</button><small>v3</small><button id="abrir" aria-label="Ajustes">⚙︎</button></footer>
 <dialog id="ajustes">
 <form method="dialog"><p><button>✕ Fechar</button></p></form>
 <p>Endereço para cadastrar em “Redirect URI” no Spotify:<br><b id="uri"></b></p>
@@ -126,7 +127,7 @@ async function entrar(){
   const verificador=b64(crypto.getRandomValues(new Uint8Array(48)));
   gravar('verificador',verificador);
   const desafio=b64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verificador)));
-  location.href='https://accounts.spotify.com/authorize?'+new URLSearchParams({client_id:cid,response_type:'code',redirect_uri:uri,code_challenge_method:'S256',code_challenge:desafio,scope:'streaming user-read-email user-read-private user-modify-playback-state'});
+  location.href='https://accounts.spotify.com/authorize?'+new URLSearchParams({client_id:cid,response_type:'code',show_dialog:'true',redirect_uri:uri,code_challenge_method:'S256',code_challenge:desafio,scope:'streaming user-read-email user-read-private user-modify-playback-state'});
 }
 
 const esperar=ms=>new Promise(r=>setTimeout(r,ms));
