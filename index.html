@@ -126,6 +126,23 @@ async function carregou(id){
   const t=(await player.getCurrentState())?.track_window.current_track;
   return t?.id===id||t?.linked_from?.id===id;
 }
+async function pedirMusica(id){
+  for(let n=0;;n++){
+    try{
+      return await api('/me/player/play?device_id='+aparelho,{method:'PUT',body:JSON.stringify({uris:['spotify:track:'+id],position_ms:0})});
+    }catch(e){
+      if(e.message!=='404'||n===3)throw e;
+      aviso('Reconectando…');
+      if(n===1){
+        aparelho=null;player.disconnect();await player.connect();
+        for(let k=0;k<20&&!aparelho;k++)await esperar(250);
+        if(!aparelho)throw e;
+      }
+      await api('/me/player',{method:'PUT',body:JSON.stringify({device_ids:[aparelho],play:false})}).catch(()=>{});
+      await esperar(1000);
+    }
+  }
+}
 async function tocar(i){
   const m=musicas[i];
   if(!m||trocando)return;
@@ -136,12 +153,13 @@ async function tocar(i){
     if(i===atual&&await player.getCurrentState()){await player.togglePlay();return}
     if(await player.getCurrentState())await player.pause();
     atual=i;marcar();aviso(m.nome);
-    const pedir=()=>api('/me/player/play?device_id='+aparelho,{method:'PUT',body:JSON.stringify({uris:['spotify:track:'+m.id],position_ms:0})});
+    const pedir=()=>pedirMusica(m.id);
     await pedir();
     if(!await carregou(m.id)){
       await pedir();
       if(!await carregou(m.id))throw new Error('nao trocou');
     }
+    aviso(m.nome);
     api('/me/player/repeat?state=track&device_id='+aparelho,{method:'PUT'}).catch(()=>{});
   }catch(e){atual=null;marcar();aviso('Não tocou ('+e.message+'). Toque de novo.')}
   finally{trocando=false}
