@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Minhas músicas</title>
+<style>
+*{box-sizing:border-box;margin:0}
+:root{color-scheme:dark}
+html,body{height:100%}
+body{background:#172033;color:#eef2f8;font:17px system-ui,sans-serif;touch-action:manipulation;-webkit-user-select:none;user-select:none;display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+#grade{flex:1;min-height:0;display:grid;gap:14px;padding:14px;grid-template:repeat(3,minmax(0,1fr))/repeat(4,minmax(0,1fr))}
+@media(orientation:portrait){#grade{grid-template:repeat(4,minmax(0,1fr))/repeat(3,minmax(0,1fr))}}
+.capa{border:6px solid transparent;border-radius:20px;background:#26324b center/contain no-repeat;color:inherit;font:inherit;padding:8px;overflow:hidden}
+.capa.tocando{border-color:#ffd166}
+footer{display:flex;gap:12px;align-items:center;padding:0 14px 8px;font-size:14px;color:#aab6cc}
+#aviso{flex:1}
+footer button,dialog button{font:inherit;padding:8px 14px;border-radius:10px;border:0;background:#33415f;color:#fff}
+dialog{margin:auto;width:min(560px,92vw);max-height:88vh;overflow:auto;border:0;border-radius:16px;padding:20px;background:#222c43;color:#eef2f8}
+dialog input{width:100%;font:16px system-ui;padding:10px;margin:4px 0 10px;border-radius:8px;border:1px solid #55648a;background:#172033;color:#fff;-webkit-user-select:text;user-select:text}
+dialog p{margin-bottom:12px;word-break:break-word}
+</style>
+</head>
+<body>
+<main id="grade"></main>
+<footer><span id="aviso">Toque em “Ajustes” para começar.</span><button id="abrir">Ajustes (segure)</button></footer>
+<dialog id="ajustes">
+<p>Endereço para cadastrar em “Redirect URI” no Spotify:<br><b id="uri"></b></p>
+<label>Client ID<input id="cid" autocomplete="off" autocapitalize="off"></label>
+<p><button id="entrar">Entrar no Spotify</button></p>
+<p>Cole o link de cada música (no Spotify: Compartilhar, depois Copiar link).</p>
+<div id="campos"></div>
+<button id="salvar">Salvar músicas</button>
+</dialog>
+<script>
+const $=id=>document.getElementById(id);
+const ler=(k,p)=>{try{return JSON.parse(localStorage.getItem(k))??p}catch{return p}};
+const gravar=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{aviso('O Safari não deixou salvar. Saia da navegação privada.')}};
+const aviso=t=>$('aviso').textContent=t;
+const uri=location.origin+location.pathname;
+let musicas=ler('musicas',Array(12).fill(null)),token=ler('token',null),player,aparelho,atual=null;
+
+function desenhar(){
+  $('grade').replaceChildren(...musicas.map((m,i)=>{
+    const b=document.createElement('button');
+    b.className='capa'+(i===atual?' tocando':'');
+    if(m?.capa)b.style.backgroundImage=`url("${m.capa}")`;else b.textContent=m?.nome||'Vazio';
+    b.setAttribute('aria-label',m?.nome||'Vazio');
+    b.onclick=()=>tocar(i);
+    return b;
+  }));
+}
+
+async function pedirToken(dados){
+  const r=await fetch('https://accounts.spotify.com/api/token',{method:'POST',body:new URLSearchParams({client_id:ler('cid',''),...dados})});
+  const j=await r.json();
+  if(!r.ok){aviso('Entre no Spotify de novo em Ajustes.');throw new Error(j.error)}
+  token={acesso:j.access_token,renovar:j.refresh_token||token?.renovar,vence:Date.now()+(j.expires_in-60)*1000};
+  gravar('token',token);
+}
+async function acesso(){
+  if(Date.now()>token.vence)await pedirToken({grant_type:'refresh_token',refresh_token:token.renovar});
+  return token.acesso;
+}
+async function api(caminho,opcoes={}){
+  const r=await fetch('https://api.spotify.com/v1'+caminho,{...opcoes,headers:{Authorization:'Bearer '+await acesso(),'Content-Type':'application/json'}});
+  if(!r.ok)throw new Error(r.status);
+  return r;
+}
+
+async function entrar(){
+  const cid=$('cid').value.trim();
+  if(!cid)return alert('Cole o Client ID primeiro.');
+  gravar('cid',cid);
+  const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'');
+  const verificador=b64(crypto.getRandomValues(new Uint8Array(48)));
+  gravar('verificador',verificador);
+  const desafio=b64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verificador)));
+  location.href='https://accounts.spotify.com/authorize?'+new URLSearchParams({client_id:cid,response_type:'code',redirect_uri:uri,code_challenge_method:'S256',code_challenge:desafio,scope:'streaming user-read-email user-read-private user-modify-playback-state'});
+}
+
+async function tocar(i){
+  const m=musicas[i];
+  if(!m)return;
+  if(!aparelho)return aviso('Ainda conectando. Espere alguns segundos e toque de novo.');
+  player.activateElement();
+  try{
+    if(i===atual){await player.togglePlay();return}
+    await api('/me/player/play?device_id='+aparelho,{method:'PUT',body:JSON.stringify({uris:['spotify:track:'+m.id]})});
+    atual=i;desenhar();aviso(m.nome);
+    api('/me/player/repeat?state=track&device_id='+aparelho,{method:'PUT'}).catch(()=>{});
+  }catch{aviso('Não tocou. Confira a internet e toque de novo.')}
+}
+
+window.onSpotifyWebPlaybackSDKReady=()=>{
+  if(!token)return;
+  player=new Spotify.Player({name:'Minhas músicas',getOAuthToken:cb=>acesso().then(cb),volume:0.7});
+  player.addListener('ready',e=>{aparelho=e.device_id;aviso('Pronto. Toque em uma capa.')});
+  player.addListener('not_ready',()=>{aparelho=null;aviso('Sem conexão.')});
+  for(const erro of ['initialization_error','authentication_error','account_error','playback_error'])
+    player.addListener(erro,e=>aviso('Erro do Spotify: '+e.message));
+  player.connect();
+};
+
+let espera;
+$('abrir').onpointerdown=()=>espera=setTimeout(()=>$('ajustes').showModal(),1500);
+$('abrir').onpointerup=$('abrir').onpointerleave=()=>clearTimeout(espera);
+$('entrar').onclick=entrar;
+$('uri').textContent=uri;
+$('cid').value=ler('cid','');
+$('campos').innerHTML=musicas.map((m,i)=>`<label>Música ${i+1}<input class="link" value="${m?'https://open.spotify.com/track/'+m.id:''}"></label>`).join('');
+$('salvar').onclick=async()=>{
+  if(!token)return alert('Entre no Spotify primeiro.');
+  const falhas=[];
+  const links=[...document.querySelectorAll('.link')];
+  for(let i=0;i<12;i++){
+    const texto=links[i].value.trim(),id=texto.match(/track[/:]([A-Za-z0-9]{22})/)?.[1];
+    if(!texto){musicas[i]=null;continue}
+    try{
+      const t=await(await api('/tracks/'+id)).json();
+      musicas[i]={id,nome:t.name,capa:t.album.images[0]?.url};
+    }catch{falhas.push(i+1)}
+  }
+  gravar('musicas',musicas);atual=null;desenhar();
+  if(falhas.length)alert('Confira o link das músicas: '+falhas.join(', '));else $('ajustes').close();
+};
+
+(async()=>{
+  desenhar();
+  const codigo=new URLSearchParams(location.search).get('code');
+  if(codigo){
+    history.replaceState(null,'',uri);
+    try{await pedirToken({grant_type:'authorization_code',code:codigo,redirect_uri:uri,code_verifier:ler('verificador','')})}catch{}
+  }
+  const s=document.createElement('script');
+  s.src='https://sdk.scdn.co/spotify-player.js';
+  document.body.append(s);
+})();
+</script>
+</body>
+</html>
